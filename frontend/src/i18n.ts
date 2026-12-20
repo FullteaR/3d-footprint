@@ -75,7 +75,7 @@ const JA = {
   plateRotation: "範囲の回転（°）",
   plateRelief: "凸の高さ（板から mm）",
 
-  secMix: "カラーミックス",
+  secMix: "カラーミックス（beta版）",
   mixColors: "フィラメントを混色する",
   mixHint:
     "装填する色をスロット順に指定します。足りない色は、2〜3色を層ごとに交互に重ねて表現します。*平らな面では混ざらない*ため、混色するのは傾斜の多い土地だけで、ほかは一番近い1色になります。",
@@ -209,7 +209,7 @@ const EN: typeof JA = {
   plateRotation: "Area rotation (°)",
   plateRelief: "Relief height (above the plate, mm)",
 
-  secMix: "Colour mixing",
+  secMix: "Colour mixing (beta)",
   mixColors: "Mix filaments",
   mixHint:
     "Give the loaded colours in slot order. Colours you don't have are made by alternating two or three of them layer by layer. *Level surfaces don't mix*, so only ground that is mostly sloped is blended; the rest takes the closest single filament.",

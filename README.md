@@ -13,10 +13,10 @@ Input:
 
 Output:
 
-- **3MF** — multi-colour, one file. With colour mixing on, it also carries the
-  filament assignment: the 2–8 colours you have loaded, alternated layer by
-  layer to make the ones you don't (for ColorMix in PrusaSlicer 2.9.6 or later;
-  choose "Open as project")
+- **3MF** — multi-colour, one file. With colour mixing (beta) on, it also
+  carries the filament assignment: the 2–8 colours you have loaded, alternated
+  layer by layer to make the ones you don't (for ColorMix in PrusaSlicer 2.9.6
+  or later; choose "Open as project")
 - **STL** — single colour, one file
 - **ZIP of STL** — one STL per colour, for multi-material printing
 - **GLB** — the in-browser preview (served by the API)
