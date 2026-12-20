@@ -22,6 +22,9 @@ from .net import session
 GML_NS = "http://www.opengis.net/gml"
 _NS = {"gml": GML_NS}
 POLYGON_TAG = f"{{{GML_NS}}}Polygon"
+# A textured model's texture coordinates: one entry per surface, and together
+# most of the file. Nothing here reads them.
+_SURFACE_DATA_TAG = "{http://www.opengis.net/citygml/appearance/2.0}surfaceDataMember"
 
 
 def stream_features(url, tag: str):
@@ -30,14 +33,17 @@ def stream_features(url, tag: str):
     A city's GML is tens of megabytes and the geometry it holds is a fraction
     of that, so the document is parsed off the socket and each feature is
     cleared once the caller is done with it — nothing but the extracted arrays
-    is ever held. Network and parse errors propagate to the caller, which is
-    what decides whether a missing file is fatal.
+    is ever held. The same goes for the appearance data, which sits outside
+    the features in one block and would otherwise be kept whole until the
+    end. Network and parse errors propagate to the caller, which is what
+    decides whether a missing file is fatal.
     """
     with session().get(url, stream=True, timeout=600) as resp:
         resp.raise_for_status()
         resp.raw.decode_content = True
-        for _, el in safexml.iterparse(resp.raw, tag):
-            yield el
+        for _, el in safexml.iterparse(resp.raw, (tag, _SURFACE_DATA_TAG)):
+            if el.tag == tag:
+                yield el
             el.clear()
 
 

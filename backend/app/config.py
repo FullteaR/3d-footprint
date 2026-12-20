@@ -11,7 +11,11 @@ STATIC_DIR = Path(os.environ.get("STATIC_DIR", "/app/static"))
 # Persistent cache for DEM / PLATEAU data (mounted as a Docker volume).
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/app/data"))
 JOBS_DIR = Path(os.environ.get("JOBS_DIR", "/app/jobs"))
-JOB_TIMEOUT_SECONDS = int(os.environ.get("JOB_TIMEOUT_SECONDS", "900"))
+# A first request over a big city spends most of its time on PLATEAU files:
+# the east half of 東京23区 with buildings takes ~23 min on two cores, 17 of
+# them downloading and parsing CityGML, so the deadline has to leave room for
+# that. What it parses is cached whatever happens to the job.
+JOB_TIMEOUT_SECONDS = int(os.environ.get("JOB_TIMEOUT_SECONDS", "3600"))
 JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "3600"))
 MAX_JOBS = int(os.environ.get("MAX_JOBS", "8"))
 JOB_WORKERS = int(os.environ.get("JOB_WORKERS", "1"))

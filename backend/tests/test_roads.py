@@ -12,6 +12,7 @@ import shapely.affinity
 from lxml import etree
 from shapely.geometry import Polygon, box
 
+from app.core import roads as roads_module
 from app.core.roads import ARTERIAL_WIDTHS_M, _road_surface, grooves
 
 MIN = 0.8      # a 0.4 mm nozzle's minimum printable width
@@ -206,3 +207,22 @@ def test_a_plate_that_cannot_hold_the_arterials_shows_only_the_widest():
     assert every.area > 0.5 * plate.area            # 22 m would pave it
     cut = cut_for(roads, scale, plate)
     assert cut.area < every.area                    # so it stepped up
+
+
+# ---- a whole ward's network, a tile at a time ------------------------------
+
+def test_a_network_too_big_to_buffer_whole_is_cut_the_same_in_tiles(monkeypatch):
+    """A ward's roads are one polygon with a hole per block, which GEOS
+    buffers slowly in one piece. Worked tile by tile, the grooves must come
+    out the same — and a street edge lying along a tile's side must not
+    come back as a line that the dilation then turns into a groove."""
+    streets = [box(x, 0.0, x + (6.0 if i % 3 == 0 else 2.0), 120.0)
+               for i, x in enumerate(range(0, 120, 10))]
+    streets += [box(0.0, y, 120.0, y + (6.0 if j % 4 == 0 else 2.0))
+                for j, y in enumerate(range(0, 120, 10))]
+    network = shapely.union_all(streets)
+    whole = grooves(network, MIN, NARROW)
+    monkeypatch.setattr(roads_module, "TILE_COORDS", 50)
+    tiled = grooves(network, MIN, NARROW)
+    assert tiled.geom_type in ("Polygon", "MultiPolygon")
+    assert tiled.symmetric_difference(whole).area < 1e-9 * whole.area

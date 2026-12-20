@@ -150,11 +150,14 @@ def test_process_map_really_uses_the_pool():
 
 # ---- one PLATEAU file per distinct content ---------------------------------
 
-def _distinct(monkeypatch, tmp_path, urls, contents, cached=(), fails=()):
+def _distinct(monkeypatch, tmp_path, urls, contents, cached=(), fails=(), tags=None,
+              asked=None):
     """Drive `plateau.distinct_files` over an in-memory set of files.
 
     Returns (what it yielded, what the parse workers were asked to warm). A
-    content of "" stands for a file that parsed to nothing.
+    content of "" stands for a file that parsed to nothing. `tags` is what
+    the server says about each url when asked (nothing, by default), and
+    `asked` collects which urls it was asked about.
     """
     warmed: list[tuple[str, str]] = []
 
@@ -162,7 +165,13 @@ def _distinct(monkeypatch, tmp_path, urls, contents, cached=(), fails=()):
         warmed.extend((mesh, url) for _load, mesh, url in jobs)
         return [(mesh, url) not in fails for _load, mesh, url in jobs]
 
+    def fake_tag(url):
+        if asked is not None:
+            asked.append(url)
+        return (tags or {}).get(url)
+
     monkeypatch.setattr(plateau, "process_map", fake_process_map)
+    monkeypatch.setattr(plateau, "_tag", fake_tag)
     for mesh, url in cached:
         (tmp_path / f"{mesh}_{url}").write_bytes(b"")
     out = list(plateau.distinct_files(
@@ -220,3 +229,58 @@ def test_a_file_holding_nothing_does_not_stand_in_for_the_next_one(
          ("53393599", "real"): "buildings"},
     )
     assert out == ["buildings"]
+
+
+# ---- a copy published by a second city is not parsed again ------------------
+
+def test_a_copy_the_server_vouches_for_is_not_parsed(monkeypatch, tmp_path):
+    """The same bytes under a second city's url: same ETag, same length."""
+    out, warmed = _distinct(
+        monkeypatch, tmp_path,
+        {"53393599": ["from-ota", "from-shinagawa"], "53393590": ["west"]},
+        {("53393599", "from-ota"): "east", ("53393599", "from-shinagawa"): "east",
+         ("53393590", "west"): "west"},
+        tags={"from-ota": ('"e1"', "10"), "from-shinagawa": ('"e1"', "10")},
+    )
+    assert warmed == [("53393599", "from-ota"), ("53393590", "west")]
+    assert out == ["east", "west"]      # what it yields is unchanged
+
+
+def test_files_the_server_tells_apart_are_both_parsed(monkeypatch, tmp_path):
+    """City-partitioned files share a mesh but not their content."""
+    out, warmed = _distinct(
+        monkeypatch, tmp_path,
+        {"53393599": ["ota-half", "shinagawa-half"]},
+        {("53393599", "ota-half"): "east", ("53393599", "shinagawa-half"): "west"},
+        tags={"ota-half": ('"e1"', "10"), "shinagawa-half": ('"e2"', "12")},
+    )
+    assert len(warmed) == 2
+    assert out == ["east", "west"]
+
+
+def test_a_file_the_server_says_nothing_about_is_parsed(monkeypatch, tmp_path):
+    """No tag is no evidence: the file is read as it always was."""
+    _, warmed = _distinct(
+        monkeypatch, tmp_path,
+        {"53393599": ["a", "b"]},
+        {("53393599", "a"): "x", ("53393599", "b"): "x"},
+        tags={"a": ('"e1"', "10")},
+    )
+    assert len(warmed) == 2
+
+
+def test_a_mesh_already_cached_is_not_asked_about(monkeypatch, tmp_path):
+    """Reading a cached file costs nothing, so there is nothing to save."""
+    asked: list[str] = []
+    out, warmed = _distinct(
+        monkeypatch, tmp_path,
+        {"53393599": ["from-ota", "from-shinagawa"], "53393590": ["west"]},
+        {("53393599", "from-ota"): "east", ("53393599", "from-shinagawa"): "east",
+         ("53393590", "west"): "west"},
+        cached={("53393599", "from-ota"), ("53393599", "from-shinagawa"),
+                ("53393590", "west")},
+        tags={"from-ota": ('"e1"', "10"), "from-shinagawa": ('"e1"', "10")},
+        asked=asked,
+    )
+    assert asked == [] and warmed == []
+    assert out == ["east", "west"]

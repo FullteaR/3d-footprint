@@ -255,7 +255,14 @@ def _span_pieces(fp, xy, z_real, proj, min_feature) -> list[trimesh.Trimesh]:
     """
     deck_th = max(DECK_THICKNESS_MM, min_feature)
     probe = fp.buffer(min_feature)                       # verts may sit on the rim
-    pm = shapely.contains_xy(probe, xy[:, 0], xy[:, 1])
+    # Every bridge vert in the model is tested against every span: index the
+    # span's outline, and test only the verts inside its box.
+    shapely.prepare(probe)
+    x0, y0, x1, y1 = probe.bounds
+    near = np.flatnonzero((xy[:, 0] >= x0) & (xy[:, 0] <= x1)
+                          & (xy[:, 1] >= y0) & (xy[:, 1] <= y1))
+    pm = np.zeros(len(xy), bool)
+    pm[near] = shapely.contains_xy(probe, xy[near, 0], xy[near, 1])
     if not pm.any():
         return []
     deck_top = float(np.percentile(z_real[pm], 90.0))

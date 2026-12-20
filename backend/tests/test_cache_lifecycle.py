@@ -85,6 +85,28 @@ def test_catalog_failure_is_reported_but_empty_coverage_is_not_a_failure(tmp_pat
     assert plateau._fetch_chunk(("empty",)) == []
 
 
+def test_a_query_over_too_many_cities_is_split_until_the_catalog_takes_it(monkeypatch):
+    """The catalog caps one query at 50 cities; over 東京 a dozen luse meshes
+    already exceed that, and refusing the lot would drop the land use."""
+    asked = []
+    class Response:
+        def __init__(self, codes):
+            self.status_code = 400 if len(codes) > 2 else 200
+            self.text = '{"error":"query area too large: 53 cities (max 50)"}'
+            self.codes = codes
+        def json(self):
+            return {"cities": [{"code": c} for c in self.codes]}
+    class Session:
+        def get(self, url, **kwargs):
+            codes = url.rsplit(":", 1)[1].split(",")
+            asked.append(codes)
+            return Response(codes)
+    monkeypatch.setattr(plateau, "session", Session)
+    cities = plateau._fetch_chunk(("a", "b", "c", "d", "e"))
+    assert [c["code"] for c in cities] == ["a", "b", "c", "d", "e"]   # order kept
+    assert asked == [list("abcde"), ["a", "b"], ["c", "d", "e"], ["c"], ["d", "e"]]
+
+
 def test_failed_fetch_is_not_also_reported_as_no_coverage(tmp_path, monkeypatch):
     monkeypatch.setenv("JOB_REPORT_DIR", str(tmp_path))
     report.warn("jaxa", "no_coverage")

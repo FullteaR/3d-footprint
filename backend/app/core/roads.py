@@ -49,7 +49,6 @@ import requests
 import shapely
 from lxml import etree
 from shapely.geometry import MultiPolygon, Polygon
-from shapely.ops import transform
 
 from . import citygml, plateau
 from .massing import polygon_parts
@@ -68,6 +67,11 @@ ARTERIAL_WIDTHS_M = (22.0, 25.0, 30.0, 36.0, 40.0, 50.0)
 # 1:150,000 even the arterial frame is more street than there is plate. Then the
 # cut steps up the ladder and shows only the 主要幹線 it can afford.
 MAX_STREET_SHARE = 1.0 / 3.0
+# GEOS buffers a polygon as a whole, and a city's road surface is one polygon
+# with a hole for every block — 50,000 of them over 東京23区's east half, which
+# took a minute and a half to erode in one piece and 13 s in tiles. Past this
+# many coordinates the erosion and dilation are done tile by tile.
+TILE_COORDS = 25_000
 
 
 def _road_surface(road: etree._Element):
@@ -153,8 +157,11 @@ class PlateauRoadProvider:
         if not parts:
             return None
 
-        roads = transform(lambda x, y: (proj.x_of(x), proj.y_of(y)),
-                          shapely.union_all(parts))
+        # All coordinates in one array rather than ring by ring: a city's road
+        # surface is tens of thousands of rings.
+        roads = shapely.transform(shapely.union_all(parts), lambda c: np.column_stack(
+            [proj.x_of(c[:, 0]), proj.y_of(c[:, 1])]
+        ))
         if outline is None:
             outline = proj.grid_box()
         cut = None
@@ -176,13 +183,13 @@ def grooves(roads, min_feature: float, min_road: float):
     pinches below `min_road` anywhere is severed there, which is honest: at
     that point it is not wide enough to divide anything.
     """
-    core = roads.buffer(-0.5 * min_road)
+    core = _tiled(roads, -0.5 * min_road)
     if core.is_empty:
         return None
     # Round joins, unlike the mitred ones the buildings use: a mitre spikes
     # outward at every junction corner, and a road network is nearly all
     # junctions.
-    cut = core.buffer(0.5 * min_feature)
+    cut = _tiled(core, 0.5 * min_feature)
     # A road that only just clears the threshold leaves a crumb of a core, and
     # dilating a crumb gives a disc — a dot punched in a block rather than a
     # street through it. Half the perimeter is a piece's length, so anything
@@ -192,3 +199,37 @@ def grooves(roads, min_feature: float, min_road: float):
     if not parts:
         return None
     return parts[0] if len(parts) == 1 else MultiPolygon(parts)
+
+
+def _tiled(geom, distance: float):
+    """`geom.buffer(distance)`, worked a tile at a time when `geom` is large.
+
+    A buffer only looks `|distance|` around each point, so a tile's share of
+    the result depends on nothing further out than that: each tile buffers
+    the geometry within twice that of it and keeps only its own rectangle,
+    and the pieces are unioned back. Same shape as the one-piece buffer, up
+    to rounding along the seams (µm², nothing a printer resolves).
+    """
+    n = int(np.ceil(np.sqrt(shapely.get_num_coordinates(geom) / TILE_COORDS)))
+    if n <= 1:
+        return geom.buffer(distance)
+    reach = abs(distance)
+    x0, y0, x1, y1 = geom.bounds
+    xs = np.linspace(x0 - reach, x1 + reach, n + 1)
+    ys = np.linspace(y0 - reach, y1 + reach, n + 1)
+    margin = 2.0 * reach
+    pieces = []
+    for i in range(n):
+        for j in range(n):
+            # Polygons only: where an edge runs along a tile's side the
+            # intersection also returns that edge as a line, and a line
+            # dilated is a groove that was never there.
+            near = polygon_parts(geom.intersection(shapely.box(
+                xs[i] - margin, ys[j] - margin, xs[i + 1] + margin, ys[j + 1] + margin
+            )))
+            if not near:
+                continue
+            pieces += polygon_parts(MultiPolygon(near).buffer(distance).intersection(
+                shapely.box(xs[i], ys[j], xs[i + 1], ys[j + 1])
+            ))
+    return shapely.union_all(pieces)

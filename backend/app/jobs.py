@@ -211,6 +211,14 @@ class JobManager:
         self._save(key)
         log.info("generation finished status=%s", status)
 
+    def _overdue(self):
+        # What a first visit to a big city mostly spends its time on is
+        # downloading and parsing PLATEAU files, and those stay cached when the
+        # job is stopped — so the same request, sent again, picks up from there.
+        return (f"生成が制限時間（{self.timeout // 60}分）内に終わりませんでした。"
+                "取得済みの地図データは保存されているので、もう一度生成すると続きから進みます。"
+                "それでも終わらない場合は範囲や解像度を小さくしてください。")
+
     @staticmethod
     def _kill(process):
         try:
@@ -225,9 +233,12 @@ class JobManager:
             for key, (process, started) in list(self.running.items()):
                 directory = self.root / key
                 size = sum(p.stat().st_size for p in directory.glob("model.*"))
-                if time.monotonic() - started >= self.timeout or size > self.max_bytes:
+                overdue = time.monotonic() - started >= self.timeout
+                if overdue or size > self.max_bytes:
                     self._kill(process)
-                    self._finish(key, "failed", "生成時間またはファイル容量の上限を超えました。範囲や解像度を小さくしてください。")
+                    self._finish(key, "failed", self._overdue() if overdue else
+                                 f"生成ファイルが容量の上限（{self.max_bytes // 1024**2} MB）を超えました。"
+                                 "範囲や解像度を小さくしてください。")
                     del self.running[key]
                 elif process.poll() is not None:
                     self._kill(process)  # also reap any surviving parse descendants

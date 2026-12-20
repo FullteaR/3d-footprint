@@ -73,7 +73,7 @@ def test_deadline_kills_worker_and_descendants_and_cleans_inputs(manager):
         key = manager.submit({}, b"sleep-child", b"private svg")["id"]
         state = wait(manager, key)
         assert state["status"] == "failed"
-        assert "上限" in state["detail"]
+        assert "制限時間" in state["detail"]
         directory = manager.root / key
         child = int((directory / "child.pid").read_text())
         stat = Path(f"/proc/{child}/stat")
@@ -81,6 +81,16 @@ def test_deadline_kills_worker_and_descendants_and_cleans_inputs(manager):
             assert stat.read_text().split()[2] == "Z"  # exited, awaiting init's reap
         assert not (directory / "input.gpx").exists()
         assert not (directory / "input.svg").exists()
+
+
+def test_output_cap_kills_worker_and_says_which_limit(manager):
+    manager.max_bytes = 1024
+    with TestClient(app):
+        key = manager.submit({}, b"bloat", b"")["id"]
+        state = wait(manager, key)
+        assert state["status"] == "failed"
+        assert "容量" in state["detail"] and "制限時間" not in state["detail"]
+        assert not list((manager.root / key).glob("model.*"))
 
 
 def test_cancel_queued_and_running_jobs(manager):

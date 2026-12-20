@@ -14,6 +14,9 @@ if mode.startswith(b"sleep"):
     time.sleep(120)
 elif mode == b"crash":
     sys.exit(9)
+elif mode == b"bloat":
+    (directory / "model.stl").write_bytes(b"\0" * 4096)
+    time.sleep(120)
 else:
     import numpy as np
     from app.api import routes

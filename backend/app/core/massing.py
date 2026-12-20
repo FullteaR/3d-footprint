@@ -222,19 +222,24 @@ def _extrude_polygon(poly: Polygon, z_bottom: float, z_top: float):
         np.column_stack([pts2d, np.full(n, z_top)]),       # 0..n-1  top
         np.column_stack([pts2d, np.full(n, z_bottom)]),    # n..2n-1 base
     ])
+    # Wound outward from the start: earcut gives the CCW rings CCW triangles, so
+    # the top faces up and its mirror down, and with the solid on each ring's
+    # left the walls face out as (j+n, j, i), (i+n, j+n, i). Left for
+    # `fix_normals` to turn round, they cost a breadth-first walk over every
+    # face — 47 s for the 2,000 blocks of 東京23区's east half.
     walls = []
     start = 0
     for r in rings:
         k = len(r)
         i = start + np.arange(k)
         j = start + (np.arange(k) + 1) % k
-        walls.append(np.column_stack([i, j, j + n]))       # two tris per edge
-        walls.append(np.column_stack([i, j + n, i + n]))
+        walls.append(np.column_stack([j + n, j, i]))       # two tris per edge
+        walls.append(np.column_stack([i + n, j + n, i]))
         start += k
     faces = np.vstack([top_tris, top_tris[:, ::-1] + n, *walls])
     mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
     mesh.merge_vertices()
-    mesh.fix_normals()                                 # outward (small prism, cheap)
+    mesh.fix_normals()                                 # a check only, unless degenerate
     return mesh
 
 

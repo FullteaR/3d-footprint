@@ -32,6 +32,7 @@ DATACATALOG_URL = "https://api.plateauview.mlit.go.jp/datacatalog/citygml/m:{cod
 DATACATALOG_MAX_CODES = 30
 CATALOG_WORKERS = 8      # concurrent chunk queries
 CATALOG_TTL_S = 3600.0   # memo lifetime (the catalog changes ~annually)
+TAG_WORKERS = 16         # concurrent HEAD requests (see `unique_files`)
 _MEMO_MAX = 64
 
 # Buildings, bridges and land use all resolve the same area within one
@@ -48,6 +49,13 @@ def _fetch_chunk(chunk: tuple[str, ...]) -> list[dict] | None:
     except requests.RequestException:
         report.warn("plateau_catalog")
         return None
+    if resp.status_code == 400 and len(chunk) > 1 and "too large" in resp.text:
+        # The catalog also refuses a query touching more than 50 cities, and
+        # a dozen 10 km luse meshes over 東京 reach 53 long before the code
+        # cap. Halve the query until each half is taken.
+        mid = len(chunk) // 2
+        halves = [_fetch_chunk(chunk[:mid]), _fetch_chunk(chunk[mid:])]
+        return None if None in halves else halves[0] + halves[1]
     if resp.status_code != 200:
         report.warn("plateau_catalog")
         return None
@@ -160,6 +168,51 @@ def _warm(load: Callable, mesh: str, url: str) -> bool:
     return load(mesh, url) is not None
 
 
+def _tag(url: str) -> tuple[str, str] | None:
+    """(ETag, length) of one file as the server reports it, or None."""
+    try:
+        resp = session().head(url, timeout=30, allow_redirects=True)
+    except requests.RequestException:
+        return None
+    etag, size = resp.headers.get("ETag"), resp.headers.get("Content-Length")
+    if resp.status_code != 200 or not etag or not size:
+        return None
+    return etag, size
+
+
+def unique_files(pairs: list[tuple[str, str]], cache_path) -> list[tuple[str, str]]:
+    """`pairs` less the uncached files that are copies of an earlier one.
+
+    A mesh on a city border is published once per city, and in the 2025
+    pref datasets each copy is the whole mesh, byte for byte: a third of
+    東京23区's files are such repeats. Parsing is the slowest thing a first
+    request does, and a repeat parsed is only thrown away again by content,
+    so an uncached file is left unread when the server gives it the same
+    ETag and length as an earlier file of its mesh. Nothing is assumed: a
+    file the server gives no tag for is read, as are cached ones (reading
+    those costs nothing).
+    """
+    by_mesh: dict[str, list[str]] = {}
+    for mesh, url in pairs:
+        by_mesh.setdefault(mesh, []).append(url)
+    ask = [url for mesh, urls in by_mesh.items() if len(urls) > 1
+           and not all(cache_path(mesh, u).is_file() for u in urls)
+           for url in urls]
+    if not ask:
+        return pairs
+    tags = dict(zip(ask, thread_map(_tag, [(u,) for u in ask], TAG_WORKERS)))
+    seen: set[tuple[str, tuple[str, str]]] = set()
+    kept = []
+    for mesh, url in pairs:
+        tag = tags.get(url)
+        if tag is not None:
+            if (mesh, tag) in seen and not cache_path(mesh, url).is_file():
+                continue
+            seen.add((mesh, tag))
+        kept.append((mesh, url))
+    return kept
+
+
 def distinct_files(urls: dict[str, list[str]], *, cache_path, load, key):
     """Yield each distinct file's parsed content once, in catalog order.
 
@@ -174,6 +227,7 @@ def distinct_files(urls: dict[str, list[str]], *, cache_path, load, key):
     request is for.
     """
     pairs = [(mesh, url) for mesh, mesh_urls in urls.items() for url in mesh_urls]
+    pairs = unique_files(pairs, cache_path)
     fresh = [p for p in pairs if not cache_path(*p).is_file()]
     warmed = process_map(_warm, [(load, mesh, url) for mesh, url in fresh])
     failed = {p for p, ok in zip(fresh, warmed) if not ok}

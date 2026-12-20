@@ -37,7 +37,7 @@ from ..config import DATA_DIR
 from . import jaxa, safexml
 from .net import atomic_savez, session
 from .parallel import process_map
-from .plateau import fetch_datacatalog_cities
+from .plateau import fetch_datacatalog_cities, unique_files
 from .terrain import ElevationGrid
 
 # Common_landUseType class code -> print category (= colour layer in export).
@@ -234,6 +234,7 @@ def _paint(grid: ElevationGrid, files: list[tuple[str, str]]) -> tuple[np.ndarra
     # Download + parse every uncached luse file on the process pool first
     # (per-file independent, CPU-heavy); the paint below then runs off the
     # caches, in the exact same file order as before.
+    files = unique_files(files, _rings_cache_path)
     fresh = [f for f in files if not _rings_cache_path(*f).is_file()]
     failed = {f for f, ok in zip(fresh, process_map(_warm_rings, fresh)) if not ok}
 
