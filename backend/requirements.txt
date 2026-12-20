@@ -5,7 +5,7 @@ python-multipart==0.0.32
 
 # M2: DEM fetch/decode + mesh generation + export
 numpy==2.2.1
-pillow==12.3.0
+pillow==13.0.0
 requests==2.33.0
 trimesh==4.5.3
 scipy==1.15.0
