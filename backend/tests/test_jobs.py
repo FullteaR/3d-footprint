@@ -67,6 +67,28 @@ def test_submit_poll_and_download_all_formats_without_rebuilding(manager):
         assert not (manager.root / key).exists()
 
 
+def test_the_filament_assignment_is_reported_with_the_result(manager):
+    """The preview's legend names the filaments from this, and shows the
+    colours they give rather than the ones that were asked for."""
+    with TestClient(app) as client:
+        def generate(**form):
+            key = uuid.uuid4().hex
+            client.post("/api/generate", files={"file": ("route.gpx", GPX)},
+                        data=form, headers={"Idempotency-Key": key})
+            return wait(manager, key)
+
+        state = generate(filaments="#c2b280,#dc4628")
+        assert state["status"] == "succeeded", state
+        assert state["mix"] == {
+            "terrain": {"color": "#c2b280", "parts": [[1, 1]]},
+            "track": {"color": "#dc4628", "parts": [[2, 1]]},
+        }
+        assert "mix" not in generate()
+        refused = generate(filaments="red")
+        assert refused["status"] == "failed"
+        assert "フィラメント" in refused["detail"]
+
+
 def test_deadline_kills_worker_and_descendants_and_cleans_inputs(manager):
     manager.timeout = 1.5
     with TestClient(app):

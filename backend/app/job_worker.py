@@ -36,13 +36,16 @@ def run(directory: Path):
         total = 0
         for fmt in FORMATS:
             data, _, ext = export_bodies(model.bodies, fmt, model.colors,
-                                        credit_full=model.credit_full, credit_ascii=model.credit_ascii)
+                                        credit_full=model.credit_full, credit_ascii=model.credit_ascii,
+                                        mix=model.mix)
             total += len(data)
             if total > MAX_JOB_BYTES:
                 raise ValueError("生成ファイルが大きすぎます。範囲や解像度を小さくしてください。")
             (directory / f"model.{ext}").write_bytes(data)
             del data
-        report.write_json(directory / "outcome.json", {"status": "succeeded"})
+        report.write_json(directory / "outcome.json", {
+            "status": "succeeded", "mix": model.mix and model.mix.summary(),
+        })
     except (ValueError, HTTPException) as exc:
         report.write_json(directory / "outcome.json", {
             "status": "failed", "detail": exc.detail if isinstance(exc, HTTPException) else str(exc),

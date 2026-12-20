@@ -448,6 +448,15 @@ input[type="color"] {
 }
 input[type="color"]:disabled { opacity: 0.45; }
 
+.filaments { display: flex; flex-wrap: wrap; gap: 8px 10px; padding: 4px 0 8px; }
+.filaments label {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
 /* checkbox -> toggle switch */
 .toggle {
   appearance: none;
@@ -629,6 +638,7 @@ input[type="color"]:disabled { opacity: 0.45; }
   pointer-events: none;
 }
 .preview-legend span { display: flex; align-items: center; gap: 7px; }
+.preview-legend small { margin-left: auto; padding-left: 8px; color: var(--text-3); }
 .preview-legend i {
   width: 12px;
   height: 12px;

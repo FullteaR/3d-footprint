@@ -43,7 +43,8 @@ def client():
     def render(**params):
         model = routes.build_model(**params)
         data, content_type, ext = export_bodies(model.bodies, params["fmt"], model.colors,
-                                               model.credit_full, model.credit_ascii)
+                                               model.credit_full, model.credit_ascii,
+                                               model.mix)
         return Response(data, media_type=content_type,
                         headers={"Content-Disposition": f'attachment; filename="footprint.{ext}"'})
     render.__signature__ = inspect.signature(routes.build_model, eval_str=True).replace(return_annotation=Response)
@@ -181,6 +182,29 @@ def test_the_stl_header_carries_the_credit(client, gpx, offline):
     data = post(client, gpx, fmt="stl").content
     assert data[:80].rstrip().startswith(b"Source: GSI")
     assert not data.startswith(b"solid")
+
+
+# ---- colour mixing ---------------------------------------------------------
+
+def test_mixing_assigns_a_filament_to_every_part(client, gpx, offline):
+    resp = post(client, gpx, filaments="#c2b280,#dc4628,#2b2b2b")
+    assert resp.status_code == 200, resp.text
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+        config = ET.fromstring(z.read("Metadata/Slic3r_PE_model.config"))
+        assert "Metadata/Prusa_Slicer_full_spectrum.json" in z.namelist()
+    parts = {
+        v.find("metadata[@key='name']").get("value"):
+            v.find("metadata[@key='extruder']").get("value")
+        for v in config.findall(".//volume")
+    }
+    assert parts == {"terrain": "1", "track": "2"}
+    assert "Copyright" in metadata(resp.content)      # the 出典 still rides along
+
+
+def test_unusable_filaments_are_a_client_error(client, gpx, offline):
+    resp = post(client, gpx, filaments="#c2b280")
+    assert resp.status_code == 400
+    assert "フィラメント" in resp.json()["detail"]
 
 
 # ---- the nameplate ---------------------------------------------------------

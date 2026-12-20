@@ -20,7 +20,8 @@ from shapely.ops import transform
 from ..config import MAX_GPX_BYTES, MAX_SVG_BYTES
 from ..core.bridges import PlateauBridgeProvider
 from ..core.buildings import PlateauBuildingProvider
-from ..core.export import Body
+from ..core.colormix import MixPlan, parse_filaments, plan_mix
+from ..core.export import DEFAULT_COLORS, Body
 from ..core.gpx import (
     clip_track, expand_bbox, parse_bbox_param, parse_gpx,
     parse_time_range_param, trim_track,
@@ -292,6 +293,7 @@ class BuiltModel(NamedTuple):
     colors: dict[str, str]
     credit_full: str
     credit_ascii: str
+    mix: MixPlan | None = None
 
 
 def build_model(
@@ -309,6 +311,7 @@ def build_model(
     terrain_color: str = Form("#c2b280"),
     track_color: str = Form("#dc4628"),
     building_color: str = Form("#b0b0b0"),
+    filaments: str = Form(""),
     dem_zoom: int = Form(MAX_ZOOM, ge=MIN_ZOOM, le=MAX_ZOOM),
     grid_max: int = Form(1000, ge=50, le=2000),
     bbox: str = Form(""),
@@ -327,6 +330,11 @@ def build_model(
 
     Land-use colouring is always applied where data covers the area; only its
     printed detail is tunable (`min_color_mm`, 0 = paint the raw cells).
+
+    `filaments` ("#rrggbb,…", one per extruder) turns on colour mixing: every
+    layer's colour is matched to those filaments and the 3MF carries the
+    result as PrusaSlicer virtual extruders (colormix.py). Empty leaves the
+    filament assignment to the slicer.
 
     `min_feature_mm` is the narrowest thing the printer can lay down, and it
     drives the whole printability massing: 0 switches that off and prints the
@@ -360,6 +368,7 @@ def build_model(
     try:
         if fmt not in jobs.FORMATS:
             raise ValueError(f"unsupported format: {fmt}")
+        filament_colors = parse_filaments(filaments)
         report.stage("terrain")
         track = parse_gpx(_read_upload(file, MAX_GPX_BYTES, "GPXファイル"))
         if time_range:
@@ -443,8 +452,14 @@ def build_model(
             "terrain": terrain_color, "track": track_color,
             "building": building_color, "plate": terrain_color,
         }
+        mix = None
+        if filament_colors:
+            mix = plan_mix(bodies, {**DEFAULT_COLORS, **colors}, filament_colors)
+            # From here on every format shows what the filaments will give
+            # rather than what was asked of them.
+            colors |= mix.colors
         return BuiltModel(bodies, colors, formal_credit(landuse, structures),
-                          ascii_credit(landuse, structures))
+                          ascii_credit(landuse, structures), mix)
     except requests.RequestException:
         raise HTTPException(502, "標高データを取得できませんでした。時間をおいて再試行してください。")
     except ValueError as e:

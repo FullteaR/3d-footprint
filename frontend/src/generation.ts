@@ -1,3 +1,5 @@
+// What each colour layer is printed with: [filament slot, parts] pairs.
+export type Mix = Record<string, { color: string; parts: [number, number][] }>;
 export type DataWarning = { source: string; reason: string };
 export type Job = {
   id: string;
@@ -6,6 +8,7 @@ export type Job = {
   detail?: string;
   expires_at: number | null;
   warnings: DataWarning[];
+  mix?: Mix;
 };
 
 const fileIds = new WeakMap<Blob, number>();

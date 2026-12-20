@@ -5,7 +5,9 @@ Each face carries a *label* (a colour-layer name: a land-use category, "track",
 is shared; only the serializer differs:
   - 3mf : one named object per body + <basematerials> palette + per-triangle
           material ref (so slicers map colour -> filament). Written directly
-          (trimesh's 3MF export does not preserve per-face colour).
+          (trimesh's 3MF export does not preserve per-face colour). With a
+          colour-mixing plan the bodies become parts of one object instead,
+          each already assigned its (virtual) extruder — see colormix.py.
   - glb : per-face vertex colours (preview).
   - stl : geometry only (no colour).
 """
@@ -19,6 +21,8 @@ from xml.sax.saxutils import escape
 import numpy as np
 import trimesh
 from trimesh.exchange import gltf
+
+from .colormix import MixPlan
 
 # Default colour per label (hex). User overrides merge over this.
 DEFAULT_COLORS: dict[str, str] = {
@@ -152,8 +156,12 @@ def export_bodies(
     colors: dict[str, str] | None = None,
     credit_full: str | None = None,
     credit_ascii: str | None = None,
+    mix: MixPlan | None = None,
 ) -> tuple[bytes, str, str]:
     """Serialize `bodies` to `fmt`.
+
+    `mix` assigns filaments in the 3MF; the other formats have nowhere to put
+    an assignment and ignore it.
 
     `credit_full` (UTF-8 出典 sentence) and `credit_ascii` (80-byte-safe
     variant) ride along in the file itself — 3MF metadata, the binary STL
@@ -207,7 +215,7 @@ def export_bodies(
                 tree["asset"]["copyright"] = _c
         data = gltf.export_glb(scene, tree_postprocessor=post)
     else:  # 3mf
-        data = _write_3mf(bodies, palette, index_of, credit_full)
+        data = _write_3mf(bodies, palette, index_of, credit_full, mix)
 
     if isinstance(data, str):
         data = data.encode()
@@ -281,7 +289,27 @@ def _rows_to_xml(rows: np.ndarray, template: str) -> str:
     return "".join(out)
 
 
-def _write_3mf(bodies, palette, index_of, credit_full=None) -> bytes:
+def _paint_code(extruder: int) -> str:
+    """PrusaSlicer's multi-material painting of a whole triangle.
+
+    Nibbles, last one first (TriangleSelector::serialize): the two upper bits
+    of the final nibble hold 1-2 directly, and 0b11 there means the number
+    carries on in front — one nibble up to 16, a 0xE marker and a byte above.
+    """
+    if extruder < 3:
+        return f"{extruder << 2:X}"
+    return f"{extruder - 3:X}C" if extruder <= 16 else f"{extruder - 17:02X}EC"
+
+
+def _paint_attribute(extruder: int, own: int) -> str:
+    """The painting attribute for a triangle; nothing where the part's own
+    extruder already does it."""
+    if extruder == own:
+        return ""
+    return f' slic3rpe:mmu_segmentation="{_paint_code(extruder)}"'
+
+
+def _write_3mf(bodies, palette, index_of, credit_full=None, mix=None) -> bytes:
     """3MF with a basematerials palette and one watertight object per body.
 
     Each triangle references its material via pid/p1 (per-face colour). Keeping
@@ -295,6 +323,12 @@ def _write_3mf(bodies, palette, index_of, credit_full=None) -> bytes:
     of the slicer world read different ones: Cura / 3D Builder / most viewers
     take the attribute, the PrusaSlicer family (Orca, Bambu, SuperSlicer) takes
     the config. Without a name the object list is just "Object 1..N".
+
+    With `mix` the bodies are written as the parts of a *single* object, each
+    with its extruder set. The assignment only means something if it survives
+    the import, and separate objects would not: PrusaSlicer prints them all
+    where they overlap, whereas between parts the later one wins. A body with
+    two colours (the nameplate) has the second painted onto its triangles.
     """
     meta = ""
     if credit_full:
@@ -309,45 +343,68 @@ def _write_3mf(bodies, palette, index_of, credit_full=None) -> bytes:
         for name, (r, g, b) in palette
     )
 
-    names = _part_names(bodies)
+    names = [escape(n, {'"': "&quot;"}) for n in _part_names(bodies)]
+    parts = list(zip(names, bodies))
+    groups = [("footprint", parts)] if mix else [(n, [(n, b)]) for n, b in parts]
     objects: list[str] = []
     items: list[str] = []
     configs: list[str] = []
-    for i, body in enumerate(bodies):
-        oid = i + 2  # id 1 is the basematerials group
-        name = escape(names[i], {'"': "&quot;"})
-        verts = _rows_to_xml(np.asarray(body.mesh.vertices, dtype=np.float64),
-                             '<vertex x="%.6f" y="%.6f" z="%.6f"/>')
-        # One dict lookup per distinct label rather than per triangle.
-        lbl = body.face_labels()
-        distinct, back = np.unique(lbl, return_inverse=True)
-        pid = np.array([index_of[l] for l in distinct], np.int64)[back.ravel()]
-        tris = _rows_to_xml(
-            np.column_stack([np.asarray(body.mesh.faces, np.int64), pid]),
-            '<triangle v1="%d" v2="%d" v3="%d" pid="1" p1="%d"/>')
+    for oid, (object_name, members) in enumerate(groups, 2):  # 1 = basematerials
+        verts, tris, volumes = [], [], []
+        first_vertex = first_face = 0
+        for name, body in members:
+            verts.append(_rows_to_xml(
+                np.asarray(body.mesh.vertices, dtype=np.float64),
+                '<vertex x="%.6f" y="%.6f" z="%.6f"/>'))
+            lbl = body.face_labels()
+            rows = np.asarray(body.mesh.faces, np.int64) + first_vertex
+            extruder = ""
+            # One lookup per distinct label rather than per triangle.
+            distinct, back = np.unique(lbl, return_inverse=True)
+            pid = np.array([index_of[l] for l in distinct], np.int64)[back.ravel()]
+            rows = np.column_stack([rows, pid])
+            template = '<triangle v1="%d" v2="%d" v3="%d" pid="1" p1="%d"/>'
+            if mix:
+                own = mix.extruder_of(str(lbl[0]))
+                extruder = f'<metadata type="volume" key="extruder" value="{own}"/>'
+                if distinct.size > 1:
+                    codes = np.array([
+                        _paint_attribute(mix.extruder_of(str(l)), own)
+                        for l in distinct], object)[back.ravel()]
+                    rows = np.column_stack([rows.astype(object), codes])
+                    template = template[:-2] + "%s/>"
+            tris.append(_rows_to_xml(rows, template))
+            last_face = first_face + len(body.mesh.faces) - 1
+            volumes.append(
+                f'<volume firstid="{first_face}" lastid="{last_face}">'
+                f'<metadata type="volume" key="name" value="{name}"/>'
+                f'<metadata type="volume" key="volume_type" value="ModelPart"/>'
+                f"{extruder}"
+                '<mesh edges_fixed="0" degenerate_facets="0" facets_removed="0" '
+                'facets_reversed="0" backwards_edges="0"/>'
+                "</volume>"
+            )
+            first_vertex += len(body.mesh.vertices)
+            first_face = last_face + 1
         objects.append(
-            f'<object id="{oid}" type="model" name="{name}"><mesh>'
-            f"<vertices>{verts}</vertices><triangles>{tris}</triangles>"
+            f'<object id="{oid}" type="model" name="{object_name}"><mesh>'
+            f'<vertices>{"".join(verts)}</vertices>'
+            f'<triangles>{"".join(tris)}</triangles>'
             "</mesh></object>"
         )
         items.append(f'<item objectid="{oid}"/>')
-        # The object's single volume spans all its triangles.
         configs.append(
             f'<object id="{oid}" instances_count="1">'
-            f'<metadata type="object" key="name" value="{name}"/>'
-            f'<volume firstid="0" lastid="{len(body.mesh.faces) - 1}">'
-            f'<metadata type="volume" key="name" value="{name}"/>'
-            f'<metadata type="volume" key="volume_type" value="ModelPart"/>'
-            '<mesh edges_fixed="0" degenerate_facets="0" facets_removed="0" '
-            'facets_reversed="0" backwards_edges="0"/>'
-            "</volume></object>"
+            f'<metadata type="object" key="name" value="{object_name}"/>'
+            f'{"".join(volumes)}</object>'
         )
 
     model = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<model unit="millimeter" xml:lang="en-US" '
-        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
-        f"{meta}"
+        'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"'
+        + (' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"' if mix else "")
+        + f">{meta}"
         "<resources>"
         f'<basematerials id="1">{bases}</basematerials>'
         f'{"".join(objects)}'
@@ -369,7 +426,8 @@ def _write_3mf(bodies, palette, index_of, credit_full=None) -> bytes:
         # Declared so the package stays OPC-valid with the slicer sidecar in it
         # (PrusaSlicer omits this; readers that check would fault on it).
         '<Default Extension="config" ContentType="text/xml"/>'
-        "</Types>"
+        + ('<Default Extension="json" ContentType="application/json"/>' if mix else "")
+        + "</Types>"
     )
     rels = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -385,4 +443,11 @@ def _write_3mf(bodies, palette, index_of, credit_full=None) -> bytes:
         z.writestr("_rels/.rels", rels)
         z.writestr("3D/3dmodel.model", model)
         z.writestr("Metadata/Slic3r_PE_model.config", model_config)
+        if mix:
+            z.writestr("Metadata/Prusa_Slicer_full_spectrum.json", mix.to_json())
+            # Dropped on the window, a 3MF without a print config is imported
+            # as bare geometry and the mixing is lost without a word. Having
+            # the file is what makes it a project; leaving it empty is what
+            # keeps the user's own printer and print settings in place.
+            z.writestr("Metadata/Slic3r_PE.config", b"")
     return buf.getvalue()

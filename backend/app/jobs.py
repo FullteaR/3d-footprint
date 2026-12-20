@@ -249,6 +249,8 @@ class JobManager:
                     complete = all((directory / f"model.{ext}").is_file() for _, ext in FORMATS.values())
                     if outcome.get("status") == "succeeded" and (process.returncode != 0 or not complete):
                         outcome = {"status": "failed", "detail": "生成ファイルを保存できませんでした。"}
+                    if outcome["status"] == "succeeded" and outcome.get("mix"):
+                        self.jobs[key]["mix"] = outcome["mix"]
                     self._finish(key, outcome["status"], outcome.get("detail"))
                     del self.running[key]
             for key, state in self.jobs.items():

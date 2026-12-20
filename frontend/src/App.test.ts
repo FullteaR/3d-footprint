@@ -111,3 +111,29 @@ it("waits for cancellation even if generation completes before the DELETE respon
   expect(button(TEXT.ja.download).disabled).toBe(true);
   expect(mount.textContent).toContain(TEXT.ja.stCancelled);
 });
+
+it("sends the filaments only while mixing is on, and names them in the legend", async () => {
+  const submitted = () => fetcher.mock.calls.filter(([url]) => url === "/api/generate")
+    .map(([, options]) => (options!.body as FormData).get("filaments"));
+  await act(async () => { button(TEXT.ja.create).click(); });
+  expect(submitted()).toEqual([null]);
+  expect(mount.querySelector(".preview-legend")!.textContent).toContain(TEXT.ja.luWater);
+
+  const normalFetch = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation((url, options) => url === `/api/jobs/${key}` && options?.method !== "DELETE"
+    ? Promise.resolve(Response.json({
+      id: key, status: "succeeded", stage: "succeeded", expires_at: Date.now() / 1000 + 3600, warnings: [],
+      mix: { forest: { color: "#628a55", parts: [[1, 1], [2, 3]] } },
+    }))
+    : normalFetch(url, options));
+  const toggle = mount.querySelector<HTMLInputElement>(`[aria-label="${TEXT.ja.mixColors}"]`)!;
+  await act(async () => toggle.click());
+  expect(button(TEXT.ja.download).disabled).toBe(true);
+  for (let i = 0; i < 4; i++) await act(async () => button(TEXT.ja.filamentRemove).click());
+  expect(mount.querySelectorAll(".filaments input")).toHaveLength(2);
+  await act(async () => { button(TEXT.ja.filamentAdd).click(); });
+  await act(async () => { button(TEXT.ja.create).click(); });
+  expect(submitted()[1]).toBe("#0a6fb5,#f6d021,#808080");
+  const legend = mount.querySelector(".preview-legend")!.textContent;
+  expect(legend).toBe(`${TEXT.ja.luForest}#1 + #2×3`);
+});

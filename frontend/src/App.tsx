@@ -114,11 +114,21 @@ const TERRAIN_COLOR = "#c2b280";
 const PLATE_MIN_MM = 5, PLATE_MAX_MM = 200;
 
 // PLATEAU 土地利用（luse）区分 → 印刷カテゴリ。backend/app/core/coloring.py と対応。
-const legendOf = (t: Text): [string, string][] => [
-  [t.luWater, "#4a80c0"], [t.luForest, "#3f7d3a"], [t.luFarm, "#c9d17a"],
-  [t.luUrban, "#b0b0b0"], [t.luRoad, "#6f6f6f"], [t.luBare, "#cdbb8f"],
-  [t.luWetland, "#7f9e86"],
+const legendOf = (t: Text): [string, string, string][] => [
+  ["water", t.luWater, "#4a80c0"], ["forest", t.luForest, "#3f7d3a"],
+  ["field", t.luFarm, "#c9d17a"], ["urban", t.luUrban, "#b0b0b0"],
+  ["road", t.luRoad, "#6f6f6f"], ["bare", t.luBare, "#cdbb8f"],
+  ["wetland", t.luWetland, "#7f9e86"],
 ];
+
+// Colour mixing starts from primaries rather than map colours: what a blend
+// has to make up is whatever no slot holds (blue + yellow = the forest).
+const DEFAULT_FILAMENTS = ["#0a6fb5", "#f6d021", "#dc4628", "#f5f5f5", "#2b2b2b"];
+const MIN_FILAMENTS = 2, MAX_FILAMENTS = 8; // backend/app/core/colormix.py
+
+// [[1, 1], [2, 3]] -> "#1 + #2×3"
+const recipeOf = (parts: [number, number][]) =>
+  parts.map(([slot, n]) => (n > 1 ? `#${slot}×${n}` : `#${slot}`)).join(" + ");
 
 // Round map scales — the 1/1.5/2/2.5/3/4/5/7.5 ladder per decade, over the
 // range the 縮尺 field accepts.
@@ -202,6 +212,8 @@ export function App() {
   const [plateRelief, setPlateRelief] = useState(0.6);
   const [trackColor, setTrackColor] = useState("#dc4628");
   const [buildingColor, setBuildingColor] = useState("#b0b0b0");
+  const [mixColors, setMixColors] = useState(false);
+  const [filaments, setFilaments] = useState(DEFAULT_FILAMENTS);
   const [fmt, setFmt] = useState("3mf");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -467,6 +479,7 @@ export function App() {
       f.append("terrain_color", TERRAIN_COLOR);
       f.append("track_color", trackColor);
       f.append("building_color", buildingColor);
+      if (mixColors) f.append("filaments", filaments.join(","));
       if (includePlate && plateSvg && plateBox) {
         f.append("plate_svg", plateSvg);
         f.append("plate_width_mm", String(plateWidth));
@@ -484,7 +497,7 @@ export function App() {
       f.append("fmt", outFmt);
       return f;
     },
-    [file, sizeMm, verticalScale, baseThickness, gridMax, minColor, includeTrack, trackWidth, trackHeight, includeBuildings, buildingScale, minFeature, trackColor, buildingColor, includePlate, plateSvg, plateBox, plateWidth, plateDepth, plateRotation, plateRelief, bboxParam, timeRangeParam, shape, rotation]
+    [file, sizeMm, verticalScale, baseThickness, gridMax, minColor, includeTrack, trackWidth, trackHeight, includeBuildings, buildingScale, minFeature, trackColor, buildingColor, mixColors, filaments, includePlate, plateSvg, plateBox, plateWidth, plateDepth, plateRotation, plateRelief, bboxParam, timeRangeParam, shape, rotation]
   );
 
   // Minimum span + shape aspect ratio + the lock are enforced centrally so
@@ -857,6 +870,39 @@ export function App() {
               </>
             )}
 
+            <h3 className="section-title">{t.secMix}</h3>
+            <div className="row">
+              <label>{t.mixColors}</label>
+              <input className="toggle" type="checkbox" aria-label={t.mixColors} checked={mixColors} onChange={(e) => setMixColors(e.target.checked)} />
+            </div>
+            {mixColors && (
+              <>
+                <p className="hint">{rich(t.mixHint)}</p>
+                <div className="filaments">
+                  {filaments.map((c, i) => (
+                    <label key={i}>
+                      <input
+                        type="color" value={c} aria-label={t.filament(i + 1)}
+                        onChange={(e) => setFilaments(filaments.map((f, j) => (j === i ? e.target.value : f)))}
+                      />
+                      #{i + 1}
+                    </label>
+                  ))}
+                </div>
+                <div className="row presets">
+                  <button
+                    className="btn btn-ghost btn-xs" disabled={filaments.length <= MIN_FILAMENTS}
+                    onClick={() => setFilaments(filaments.slice(0, -1))}
+                  >{t.filamentRemove}</button>
+                  <button
+                    className="btn btn-ghost btn-xs" disabled={filaments.length >= MAX_FILAMENTS}
+                    onClick={() => setFilaments([...filaments, "#808080"])}
+                  >{t.filamentAdd}</button>
+                </div>
+                <p className="hint">{rich(t.mixOpenHint)}</p>
+              </>
+            )}
+
           </div>
 
           <div className="panel-actions">
@@ -948,8 +994,11 @@ export function App() {
               {busy && <div className="busy-badge"><span className="spinner" />{t.busy}</div>}
               {glb && (
                 <div className="preview-legend">
-                  {legendOf(t).map(([name, c]) => (
-                    <span key={name}><i style={{ background: c }} />{name}</span>
+                  {legendOf(t).filter(([key]) => !job?.mix || job.mix[key]).map(([key, name, c]) => (
+                    <span key={key}>
+                      <i style={{ background: job?.mix?.[key].color ?? c }} />{name}
+                      {job?.mix && <small>{recipeOf(job.mix[key].parts)}</small>}
+                    </span>
                   ))}
                 </div>
               )}
