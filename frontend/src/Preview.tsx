@@ -158,7 +158,7 @@ export function Preview({ glb, errorText }: { glb: ArrayBuffer | null; errorText
     controls.update();
   }
 
-  return <div ref={mountRef} style={{ width: "100%", height: "100%", minHeight: 360 }}>
+  return <div ref={mountRef} style={{ width: "100%", height: "100%" }}>
     {failed && <p role="alert">{errorText}</p>}
   </div>;
 }

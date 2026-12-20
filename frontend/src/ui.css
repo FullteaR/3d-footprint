@@ -53,6 +53,7 @@ button, input, select { font: inherit; }
 /* ---------- workbench frame: header / layout / credits fill the viewport --- */
 .app {
   height: 100dvh;
+  min-height: 700px; /* a shorter window scrolls instead of crushing the map */
   display: flex;
   flex-direction: column;
   max-width: 1560px;
@@ -168,7 +169,8 @@ button, input, select { font: inherit; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 378px minmax(0, 1fr);
+  /* the panel gives way first, so half a desktop still has both columns */
+  grid-template-columns: clamp(290px, 34vw, 378px) minmax(0, 1fr);
   gap: 14px;
   padding: 14px 0 0;
 }
@@ -179,7 +181,7 @@ button, input, select { font: inherit; }
   min-width: 0;
   min-height: 0;
 }
-.map-card { flex: 0 0 44%; }
+.map-card { flex: 0 0 max(44%, 290px); }
 .preview-card { flex: 1; }
 
 /* ---------- cards ---------- */
@@ -212,6 +214,7 @@ button, input, select { font: inherit; }
   font-family: var(--font-mono);
   letter-spacing: 0.09em;
 }
+.card-head .btn { margin-left: auto; } /* stays right when the bar wraps */
 .card-body {
   position: relative;
   flex: 1;
@@ -271,6 +274,8 @@ button, input, select { font: inherit; }
 }
 .row > label { color: var(--text-2); }
 .row.dim { opacity: 0.4; }
+.row > select { min-width: 0; } /* the menu shrinks, not its label */
+.panel-actions .row > label { white-space: nowrap; }
 
 .hint {
   font-size: 11px;
@@ -676,21 +681,37 @@ input[type="color"]:disabled { opacity: 0.45; }
 }
 .credits a { color: var(--text-2); }
 
-/* ---------- narrow screens: plain stacked flow ---------- */
-@media (max-width: 960px) {
-  .app { height: auto; min-height: 100dvh; }
+/* ---------- window sizes ---------- */
+/* Half a desktop: two columns still, with the toolbar down to its controls. */
+@media (max-width: 1100px) {
+  .coords { display: none; }
+}
+@media (max-width: 880px) {
   .app-subtitle { flex-basis: 100%; order: 3; } /* own line under the brand */
+}
+
+/* Wide but short (a laptop at 125–150 %): stacked, the map and the preview
+   would be two slits, so they share the height side by side instead. */
+@media (min-width: 1101px) and (max-height: 760px) {
+  .app { min-height: 520px; }
+  .stack { flex-direction: row; }
+  .map-card, .preview-card { flex: 1 1 0; min-width: 0; }
+  .coords { display: none; }
+}
+
+/* Too narrow for two columns: one plain flow, map first. The boxes must not
+   flex here — in an auto-height card .card-body's 0% basis beats `height`,
+   and the map collapses to nothing. */
+@media (max-width: 719px) {
+  .app { height: auto; min-height: 100dvh; }
   .layout { display: flex; flex-direction: column; }
-  .panel-scroll { overflow: visible; }
-  .panel-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 600; /* over Leaflet panes when scrolling past the map */
-    box-shadow: 0 -8px 20px rgb(0 0 0 / 0.35);
-  }
+  .stack { display: contents; }
+  .map-card { order: -1; }
   .map-card, .preview-card { flex: none; }
-  .map-box { height: 340px; }
-  .preview-box { height: 430px; }
+  .map-box, .preview-box { flex: none; }
+  .map-box { height: clamp(260px, 45vh, 340px); }
+  .preview-box { height: clamp(320px, 65vh, 430px); }
+  .panel-scroll { overflow: visible; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -960,7 +960,6 @@ export function App() {
                   {t.center} {(((bbox[1] + bbox[3]) / 2)).toFixed(4)}, {(((bbox[0] + bbox[2]) / 2)).toFixed(4)}
                 </span>
               )}
-              <span style={{ flex: 1 }} />
               <button
                 className="btn btn-ghost"
                 onClick={() => {

@@ -268,6 +268,10 @@ function rotHandleXY(g: Geo): [number, number] {
   return [0, g.hh + Math.max(0.22 * Math.max(g.hw, g.hh), 40)];
 }
 
+// Margin around what the map is fitted to: room for the rotate handle, which
+// stands clear of the outline's top edge.
+const FIT_PAD = 0.25;
+
 const TRACK_STYLE: L.PolylineOptions = { color: "#dc4628", weight: 3, opacity: 1 };
 const OUT_OF_RANGE_STYLE: L.PolylineOptions = { color: "#7d8794", weight: 2, opacity: 0.5 };
 
@@ -368,14 +372,28 @@ export function MapPicker({ points, selection = null, bbox, shape, rotation, res
   const cbPlateRef = useRef(onPlateChange); cbPlateRef.current = onPlateChange;
 
   useEffect(() => {
-    const map = L.map(divRef.current!, { zoomSnap: 0.5 });
+    const map = L.map(divRef.current!, { zoomSnap: 0.5, trackResize: false });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
     map.setView([35.68, 139.76], 10); // placeholder until the track arrives
     mapRef.current = map;
-    const ro = new ResizeObserver(() => map.invalidateSize());
+    // Snapping the window to half the screen must not push the model off the
+    // map: what was all in view stays all in view. A view the user zoomed or
+    // panned away from the outline is left alone. (trackResize is off because
+    // Leaflet's own handler runs first and would lose the view it had before.)
+    const ro = new ResizeObserver(() => {
+      const before = map.getBounds();
+      map.invalidateSize({ animate: false });
+      const outline = outlineRef.current?.getBounds();
+      if (!outline || !before.contains(outline)) return;
+      const all = L.latLngBounds([]).extend(outline)
+        .extend(tetherRef.current!.getBounds()); // reaches the rotate handle
+      if (!map.getBounds().contains(all)) {
+        map.fitBounds(all.pad(0.1), { animate: false });
+      }
+    });
     ro.observe(divRef.current!);
     return () => {
       ro.disconnect();
@@ -390,7 +408,7 @@ export function MapPicker({ points, selection = null, bbox, shape, rotation, res
     lineRef.current = undefined;
     if (!points.length) return;
     lineRef.current = L.polyline(points, TRACK_STYLE).addTo(map);
-    map.fitBounds(lineRef.current.getBounds().pad(0.15));
+    map.fitBounds(lineRef.current.getBounds().pad(FIT_PAD));
   }, [points]);
 
   // Time-trimmed track: the selected leg keeps the track colour and the rest
