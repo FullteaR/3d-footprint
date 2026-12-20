@@ -17,6 +17,10 @@ a PLATEAU-classified cell. Cells neither source classifies keep the "terrain"
 label, i.e. the plain user-picked terrain colour. No smoothing, no sea
 stamping, no DEM-based corrections anywhere.
 
+Bare ground is the one class split further, because it is two materials: where
+the geological map (geology.py) has volcanic rock under ground JAXA sees as
+bare, it is lava and scoria rather than sand, and gets the "lava" layer.
+
 The one optional post-process is `generalize`, and it is about the printer, not
 the data: it dissolves colour features finer than a requested print size, so
 what is left is big enough to actually print.
@@ -34,7 +38,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter, label as ndlabel
 
 from ..config import DATA_DIR
-from . import jaxa, safexml
+from . import geology, jaxa, safexml
 from .net import atomic_savez, session
 from .parallel import process_map
 from .plateau import fetch_datacatalog_cities, unique_files
@@ -77,7 +81,7 @@ UNCLASSIFIED = "terrain"  # cells luse doesn't classify = plain terrain colour
 # Palette order is `generalize`'s last tie-break, so a new layer goes on the
 # end: adding one can't change how the existing ones resolve against each other.
 _PALETTE = [UNCLASSIFIED, "water", "forest", "field", "urban", "road", "bare",
-            "wetland"]
+            "wetland", "lava"]
 _IDX = {name: i for i, name in enumerate(_PALETTE)}
 _HOLE = 1  # ring-code sentinel for interior rings (real classes are >= 201)
 
@@ -365,6 +369,25 @@ def generalize(cats: np.ndarray, min_size_cells: float) -> np.ndarray:
     return np.asarray(labels, dtype=cats.dtype)[won]
 
 
+def _mark_lava(idx: np.ndarray, classes: np.ndarray, grid: ElevationGrid) -> np.ndarray:
+    """Bare ground -> "lava" where it is exposed volcanic rock.
+
+    JAXA has to agree the cell is bare: PLATEAU's 205 その他自然地 is one parcel
+    for the whole of 大島's caldera, grassland and scrub included, and only the
+    part JAXA reads as bare (its 10 and the rock shore, 15) is the black
+    裏砂漠 of the aerial photo.
+    """
+    bare = [cls for cls, cat in jaxa.CLASS_CATEGORY.items()
+            if cat == "bare" and cls != jaxa.SOLAR_PANEL]
+    rows, cols = np.nonzero((idx == _IDX["bare"]) & np.isin(classes, bare))
+    if not rows.size:
+        return idx
+    lava = geology.volcanic_rock(grid.lons[cols], grid.lats[rows])
+    idx = idx.copy()
+    idx[rows[lava], cols[lava]] = _IDX["lava"]
+    return idx
+
+
 def category_grid(grid: ElevationGrid) -> np.ndarray | None:
     """(ny, nx) print-category labels for the DEM grid.
 
@@ -372,7 +395,8 @@ def category_grid(grid: ElevationGrid) -> np.ndarray | None:
     cells PLATEAU leaves unclassified, plus the cells of a weak class, where
     luse names an owner and not a surface (WEAK_CLASSES). Cells neither source
     classifies keep the "terrain" label; None when neither source covers the
-    bbox at all (plain single-colour terrain).
+    bbox at all (plain single-colour terrain). Bare ground is then told apart
+    from exposed lava (`_mark_lava`).
     """
     nx, ny = grid.lons.size, grid.lats.size
     if nx < 2 or ny < 2:
@@ -381,7 +405,9 @@ def category_grid(grid: ElevationGrid) -> np.ndarray | None:
     # Cells of a weak class (see WEAK_CLASSES) carry a sentinel rather than a
     # category, and go to JAXA like an unpainted cell would.
     back = None if idx is None else _WEAK_BACK[idx]
-    if idx is None or (idx == 0).any() or (back is not None and back.any()):
+    classes = None
+    if (idx is None or (idx == 0).any() or (back is not None and back.any())
+            or (idx == _IDX["bare"]).any()):
         classes = jaxa.class_grid(grid)
         if classes is not None:
             lut = np.zeros(256, np.uint8)
@@ -396,4 +422,6 @@ def category_grid(grid: ElevationGrid) -> np.ndarray | None:
     # sentinel is then still standing) keeps its luse class after all.
     if back is not None:
         idx = np.where((back > 0) & ((idx == 0) | (idx >= _WEAK_MIN)), back, idx)
+    if classes is not None:
+        idx = _mark_lava(idx, classes, grid)
     return np.asarray(_PALETTE, dtype="<U8")[idx]

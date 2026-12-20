@@ -7,12 +7,15 @@ a requested print size so what is left can actually be laid down.
 from __future__ import annotations
 
 import io
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 import pytest
+import requests
+from PIL import Image
 
-from app.core import coloring, jaxa
+from app.core import coloring, geology, jaxa
 from app.core.coloring import (
     LUSE_CATEGORY, UNCLASSIFIED, WEAK_CLASSES, _HOLE, _IDX, _PALETTE,
     _WEAK_IDX, _mesh2_codes, _parse_luse, category_grid, generalize,
@@ -252,6 +255,93 @@ def test_a_weak_cell_keeps_its_luse_class_where_jaxa_is_silent(classes):
     through to the plain terrain colour."""
     out = paint_as(np.full((8, 8), _WEAK_IDX[214], np.uint8), classes)
     assert (out == WEAK_CLASSES[214]).all()
+
+
+# ---- lava ------------------------------------------------------------------
+
+def paint_on_lava(painted, classes, west_half=True):
+    """`category_grid` with volcanic rock mapped under the grid's west half."""
+    def rock(lons, lats):
+        return lons < square_grid().lons[4] if west_half else np.zeros(lons.shape, bool)
+    with patch.object(coloring.geology, "volcanic_rock", side_effect=rock) as asked:
+        return paint_as(painted, classes), asked
+
+
+@pytest.mark.parametrize("cls", [10, 15], ids=["bare", "rock shore"])
+def test_bare_ground_on_volcanic_rock_is_lava_and_elsewhere_stays_bare(cls):
+    """裏砂漠 and a sand beach are the same land-cover class."""
+    out, _ = paint_on_lava(np.full((8, 8), _IDX["bare"], np.uint8),
+                             np.full((8, 8), cls, np.uint8))
+    assert (out[:, :4] == "lava").all()
+    assert (out[:, 4:] == "bare").all()
+
+
+def test_lava_is_found_where_only_jaxa_covers_the_ground():
+    out, _ = paint_on_lava(None, np.full((8, 8), 10, np.uint8))
+    assert (out[:, :4] == "lava").all()
+
+
+@pytest.mark.parametrize("cls", [5, 6, jaxa.SOLAR_PANEL, 0],
+                         ids=["grass", "forest", "solar panels", "no data"])
+def test_a_bare_parcel_jaxa_does_not_see_as_bare_rock_is_not_lava(cls):
+    """PLATEAU draws 大島's whole caldera as one 205 parcel, grass and all."""
+    out, asked = paint_on_lava(np.full((8, 8), _IDX["bare"], np.uint8),
+                                 np.full((8, 8), cls, np.uint8))
+    assert (out == "bare").all()
+    assert not asked.called
+
+
+def test_land_use_other_than_bare_ground_is_never_lava():
+    """A town on a lava flow is a town, whatever JAXA makes of its car parks."""
+    out, asked = paint_on_lava(np.full((8, 8), _IDX["urban"], np.uint8),
+                                 np.full((8, 8), 10, np.uint8))
+    assert (out == "urban").all()
+    assert not asked.called
+
+
+# ---- the geological map ----------------------------------------------------
+
+def rock_tile(colour, alpha=255):
+    img = Image.new("RGBA", (256, 256), (*colour.to_bytes(3, "big"), alpha))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def rock_at(tmp_path, *responses, lons=(139.41,), lats=(34.72,)):
+    replies = [r if isinstance(r, Exception) else
+               SimpleNamespace(content=r, raise_for_status=lambda: None) for r in responses]
+    with patch.object(geology, "DATA_DIR", tmp_path), \
+         patch.object(geology, "session") as session:
+        session().get.side_effect = replies
+        return geology.volcanic_rock(np.array(lons), np.array(lats)), session().get
+
+
+@pytest.mark.parametrize("tile,expected", [
+    (rock_tile(0x70658F), True),      # H_vbs_al 完新世 玄武岩
+    (rock_tile(0xCB4800), True),      # H_vis_al 完新世 安山岩
+    (rock_tile(0xFFBFE1), False),     # Q33_vas_ap 大規模火砕流 (シラス台地)
+    (rock_tile(0x70658F, 0), False),  # transparent: the sea, or off the map
+], ids=["basalt", "andesite", "ignimbrite plain", "no map"])
+def test_a_tile_colour_names_its_rock(tmp_path, tile, expected):
+    got, _ = rock_at(tmp_path, tile)
+    assert got.tolist() == [expected]
+
+
+def test_a_geology_tile_is_fetched_once(tmp_path):
+    _, get = rock_at(tmp_path, rock_tile(0x70658F), lons=(139.41, 139.411), lats=(34.72, 34.72))
+    assert get.call_count == 1
+    got, get = rock_at(tmp_path)          # from the cache; a request would raise
+    assert got.tolist() == [True] and get.call_count == 0
+
+
+def test_the_geological_map_being_down_leaves_the_ground_as_it_was(tmp_path):
+    """One failure is enough: waiting out a timeout per tile would not be."""
+    with patch.object(geology, "thread_map", lambda fn, jobs, _: [fn(*j) for j in jobs]):
+        got, get = rock_at(tmp_path, requests.ConnectionError(),
+                             lons=(139.4, 139.5, 139.6), lats=(34.7, 34.7, 34.7))
+    assert not got.any()
+    assert get.call_count == 1
 
 
 def test_every_weak_class_is_a_class_that_exists():

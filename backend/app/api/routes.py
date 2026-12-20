@@ -414,6 +414,8 @@ def build_model(
 
         report.stage("landuse")
         bodies, landuse = _terrain_bodies(proj, min_color_mm, clip_mm)
+        # The geological map is only in the model where lava was painted from it.
+        geology = any("lava" in body.face_labels() for body in bodies)
         # Requested *and* fine enough to show; below, the credit names what
         # was actually used rather than what was asked for.
         structures = include_buildings and _structures_can_show(proj)
@@ -439,7 +441,7 @@ def build_model(
         # print itself; the same sentence rides in the file metadata.
         px0, px1 = _front_edge(region, proj)
         engrave_credit(
-            bodies, landuse, structures, px0, px1, base_thickness_mm,
+            bodies, landuse, structures, px0, px1, base_thickness_mm, geology,
         )
 
         if plate is not None:
@@ -458,8 +460,8 @@ def build_model(
             # From here on every format shows what the filaments will give
             # rather than what was asked of them.
             colors |= mix.colors
-        return BuiltModel(bodies, colors, formal_credit(landuse, structures),
-                          ascii_credit(landuse, structures), mix)
+        return BuiltModel(bodies, colors, formal_credit(landuse, structures, geology),
+                          ascii_credit(landuse, structures, geology), mix)
     except requests.RequestException:
         raise HTTPException(502, "標高データを取得できませんでした。時間をおいて再試行してください。")
     except ValueError as e:

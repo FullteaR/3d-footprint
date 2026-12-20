@@ -44,6 +44,26 @@ def test_only_the_sources_actually_used_are_named(landuse, buildings):
     assert ("JAXA" in credit) == landuse
 
 
+def test_the_geological_map_is_named_only_when_lava_was_painted_from_it():
+    """GSJ asks for the content, its author and its URL."""
+    assert "地質図" not in formal_credit(True, True)
+    credit = formal_credit(True, True, geology=True)
+    for part in ("産総研地質調査総合センター", "20万分の1日本シームレス地質図V2",
+                 "https://gbank.gsj.jp/seamless/"):
+        assert part in credit
+    assert "GSJ" in ascii_credit(True, True, geology=True)
+    assert len(ascii_credit(True, True, geology=True)) < 80
+
+
+def test_naming_the_geological_map_does_not_shrink_the_stamp():
+    """The longest line sets the size of them all, and below a certain size
+    the stamp is dropped."""
+    longest = max(map(len, formal_credit_lines(True, True)))
+    lines = formal_credit_lines(True, True, geology=True)
+    assert max(map(len, lines)) <= longest
+    assert "産総研" in "".join(lines) and lines[-1].endswith("を加工して作成")
+
+
 def test_the_sentence_states_that_the_work_is_derived():
     """政府標準利用規約 wants the derivative stated, not just the source."""
     assert formal_credit(True, True).startswith("出典: ")

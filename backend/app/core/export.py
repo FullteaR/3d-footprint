@@ -33,6 +33,7 @@ DEFAULT_COLORS: dict[str, str] = {
     "road": "#6f6f6f",
     "bare": "#cdbb8f",
     "wetland": "#7f9e86",
+    "lava": "#3b3a40",
     "other": "#9a8f80",
     "terrain": "#c2b280",
     "base": "#8a7f6f",

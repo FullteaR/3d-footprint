@@ -39,4 +39,5 @@ MIT License — [LICENSE](./LICENSE) を参照。
 - [地理院タイル（標高タイル）](https://maps.gsi.go.jp/development/ichiran.html) — 国土地理院
 - [Project PLATEAU](https://www.mlit.go.jp/plateau/) — 国土交通省
 - [高解像度土地利用土地被覆図](https://www.eorc.jaxa.jp/ALOS/jp/dataset/lulc_j.htm) — JAXA
+- [20万分の1日本シームレス地質図V2](https://gbank.gsj.jp/seamless/) — 産総研地質調査総合センター
 - [OpenStreetMap](https://www.openstreetmap.org/copyright) — © OpenStreetMap contributors, ODbL（地図表示のみ）

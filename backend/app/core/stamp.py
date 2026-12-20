@@ -1,7 +1,7 @@
 """裏面の出典刻印 (bottom credit stamp): the formal attribution debossed
 on the model's flat underside.
 
-The data sources (GSI / PLATEAU / JAXA) require attribution even on
+The data sources (GSI / PLATEAU / JAXA / GSJ) require attribution even on
 distributed prints, and a shallow groove in the base means the credit
 travels with the object itself. The formal 出典 sentence is rendered with
 FreeType from Noto Sans CJK Bold (bold so the grooves stay near a nozzle
@@ -53,46 +53,60 @@ _MARGIN = 1.6       # inset from the front edge and the side limits
 _TRACKING = 0.03    # extra letter spacing (em) — legibility in a groove
 
 
-def credit_text(landuse: bool, buildings: bool) -> str:
+# 地質調査総合センター wants the content, its author and the URL named. Author
+# and title are engraved on a line each: together they would be the longest
+# line by far, and the longest line sets the size of the whole block.
+_GSJ = ("産総研地質調査総合センター", "「20万分の1日本シームレス地質図V2」")
+_GSJ_URL = "（https://gbank.gsj.jp/seamless/）"
+
+
+def credit_text(landuse: bool, buildings: bool, geology: bool = False) -> str:
     """Short ASCII source list (STL header, CJK-less fallback stamp)."""
     parts = ["GSI"]
     if buildings or landuse:
         parts.append("PLATEAU")
     if landuse:
         parts.append("JAXA")
+    if geology:
+        parts.append("GSJ")
     return " / ".join(parts)
 
 
-def _sources(landuse: bool, buildings: bool) -> list[str]:
+def _sources(landuse: bool, buildings: bool, geology: bool) -> list[str]:
     parts = ["国土地理院「地理院タイル（標高タイル）」"]
     if buildings or landuse:
         parts.append("国土交通省「Project PLATEAU」CityGML")
+    if geology:
+        parts.append("".join(_GSJ))
     if landuse:
         parts.append("JAXA「高解像度土地利用土地被覆図」")
     return parts
 
 
-def formal_credit(landuse: bool, buildings: bool) -> str:
+def formal_credit(landuse: bool, buildings: bool, geology: bool = False) -> str:
     """The full 出典 sentence embedded in distributed model files.
 
     Follows the 政府標準利用規約 wording: name the sources and state that
     the work is a derivative (「…を加工して作成」).
     """
-    return ("出典: " + "、".join(_sources(landuse, buildings))
+    title = _GSJ[1]
+    return ("出典: " + "、".join(_sources(landuse, buildings, geology)).replace(title, title + _GSJ_URL)
             + " を加工して作成（3d-footprint）")
 
 
-def formal_credit_lines(landuse: bool, buildings: bool) -> list[str]:
+def formal_credit_lines(landuse: bool, buildings: bool, geology: bool = False) -> list[str]:
     """The same sentence wrapped for engraving: one source per line."""
-    src = _sources(landuse, buildings)
-    lines = ["出典: " + src[0]] + src[1:]
+    lines = []
+    for src in _sources(landuse, buildings, geology):
+        lines += _GSJ if src == "".join(_GSJ) else [src]
+    lines[0] = "出典: " + lines[0]
     lines[-1] += " を加工して作成"
     return lines
 
 
-def ascii_credit(landuse: bool, buildings: bool) -> str:
+def ascii_credit(landuse: bool, buildings: bool, geology: bool = False) -> str:
     """80-byte-safe ASCII variant for the binary STL header."""
-    return f"Source: {credit_text(landuse, buildings)} (modified) - 3d-footprint"[:80]
+    return f"Source: {credit_text(landuse, buildings, geology)} (modified) - 3d-footprint"[:80]
 
 
 @lru_cache(maxsize=1)
@@ -269,6 +283,7 @@ def engrave_credit(
     x0: float,
     x1: float,
     base_thickness_mm: float,
+    geology: bool = False,
 ) -> None:
     """Deboss the formal 出典 into the underside along the front edge.
 
@@ -287,9 +302,9 @@ def engrave_credit(
     if face is None:
         return
     if face.get_char_index("出"):
-        lines = formal_credit_lines(landuse, buildings)
+        lines = formal_credit_lines(landuse, buildings, geology)
     else:
-        lines = [credit_text(landuse, buildings)]
+        lines = [credit_text(landuse, buildings, geology)]
 
     upm = float(face.units_per_EM)
     inks = []

@@ -36,6 +36,7 @@ TILE_DEG = 0.1
 # Wetland gets a layer of its own instead: it is neither open water nor bare
 # ground, it arrives in printable sheets rather than slivers (釧路湿原 is one
 # 49 km² patch), and no luse class can name it.
+SOLAR_PANEL = 12
 CLASS_CATEGORY: dict[int, str] = {
     1: "water",    # Water bodies
     2: "urban",    # Built-up
@@ -48,7 +49,7 @@ CLASS_CATEGORY: dict[int, str] = {
     9: "forest",   # Evergreen needle-leaf forest
     10: "bare",    # Bare
     11: "forest",  # Bamboo forest
-    12: "bare",    # Solar panel
+    SOLAR_PANEL: "bare",
     13: "wetland", # Wetland
     14: "field",   # Greenhouse
     15: "bare",    # Rock reef and tidal flat

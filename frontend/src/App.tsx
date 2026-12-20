@@ -118,7 +118,7 @@ const legendOf = (t: Text): [string, string, string][] => [
   ["water", t.luWater, "#4a80c0"], ["forest", t.luForest, "#3f7d3a"],
   ["field", t.luFarm, "#c9d17a"], ["urban", t.luUrban, "#b0b0b0"],
   ["road", t.luRoad, "#6f6f6f"], ["bare", t.luBare, "#cdbb8f"],
-  ["wetland", t.luWetland, "#7f9e86"],
+  ["wetland", t.luWetland, "#7f9e86"], ["lava", t.luLava, "#3b3a40"],
 ];
 
 // Colour mixing starts from primaries rather than map colours: what a blend
@@ -1015,6 +1015,8 @@ export function App() {
         <a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noreferrer">{t.plateau}</a>
         {t.creditSep}
         <a href="https://www.eorc.jaxa.jp/ALOS/jp/dataset/lulc_j.htm" target="_blank" rel="noreferrer">{t.jaxa}</a>
+        {t.creditSep}
+        <a href="https://gbank.gsj.jp/seamless/" target="_blank" rel="noreferrer">{t.gsj}</a>
         {t.creditSep}
         {t.osm} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>{t.osmSuffix}
       </footer>
